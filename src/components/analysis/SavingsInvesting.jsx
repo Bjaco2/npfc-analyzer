@@ -339,6 +339,189 @@ export default function SavingsInvesting({ data, assumptions }) {
           </div>
         </div>
       )}
+
+      {/* Investment Priority Waterfall */}
+      <div className="card mt-4">
+        <div className="card-header">Investment Priority Waterfall</div>
+        <p className="text-xs text-slate-400 mb-3">
+          Follow this sequence to maximize return on every savings dollar. Complete each step before moving to the next.
+        </p>
+        <div className="space-y-2">
+          {(() => {
+            const hasEmergencyFund = (data.savings || []).some((s) => {
+              const t = getV(s.type);
+              return t?.toLowerCase().includes('emergency') || t?.toLowerCase().includes('checking');
+            });
+            const efBalance = (data.savings || [])
+              .filter((s) => { const t = getV(s.type); return t?.toLowerCase().includes('emergency') || t?.toLowerCase().includes('checking'); })
+              .reduce((s, a) => s + getV(a.balance), 0);
+            const monthlyExpenses = totalAnnualIncome * 0.75 / 12;
+            const efMonths = monthlyExpenses > 0 ? efBalance / monthlyExpenses : 0;
+            const efTarget = monthlyExpenses * 6;
+
+            const has401k = (data.savings || []).some((s) => ['401(k)', '403(b)'].includes(getV(s.type)));
+            const hasEmployerMatch = (data.income || []).some((i) => !i.isContractor);
+            const hasHSA = data.insurance?.health?.type === 'HDHP' || data.insurance?.health?.hasHSA;
+            const hasHighDebt = (data.debts || []).some((d) => getV(d.apr) > 0.07);
+            const hasIRA = (data.savings || []).some((s) => ['IRA', 'Roth IRA', 'Traditional IRA'].includes(getV(s.type)));
+            const has529 = (data.savings || []).some((s) => getV(s.type) === '529 Plan');
+            const hasChildren = (data.familyMembers || []).some((m) => m.role === 'Child');
+
+            const steps = [
+              {
+                step: 1,
+                label: 'Emergency Fund — 3-6 Months of Expenses',
+                done: efMonths >= 3,
+                partial: efMonths > 0 && efMonths < 3,
+                detail: efMonths >= 6
+                  ? `Fully funded: ${efMonths.toFixed(1)} months (${fmt.currency(efBalance)}) ✓`
+                  : efMonths >= 3
+                  ? `Adequate: ${efMonths.toFixed(1)} months — target 6 months (${fmt.currency(efTarget)})`
+                  : `Current: ${efMonths.toFixed(1)} months — need ${fmt.currency(Math.max(0, efTarget - efBalance))} more`,
+                why: 'Without this, the next emergency goes on a credit card — defeating all other progress.',
+              },
+              {
+                step: 2,
+                label: '401(k)/403(b) — Up to Full Employer Match',
+                done: has401k && hasEmployerMatch,
+                partial: !has401k && hasEmployerMatch,
+                detail: has401k ? 'Retirement account exists — verify contributions reach full match amount' : 'No 401(k)/403(b) found — check if employer offers plan',
+                why: 'Employer match = 50-100% guaranteed instant return. Never leave free money on the table.',
+              },
+              {
+                step: 3,
+                label: 'HSA — Max Contributions (If HDHP-Enrolled)',
+                done: hasHSA,
+                partial: false,
+                detail: hasHSA ? 'HDHP eligible — maximize HSA ($8,300/yr family; triple tax advantage)' : 'No HDHP — skip this step; evaluate HDHP vs. PPO tradeoff',
+                why: 'Triple tax advantage: pre-tax contributions, tax-free growth, tax-free medical withdrawals. Becomes IRA-like at 65.',
+              },
+              {
+                step: 4,
+                label: 'Pay Off High-Interest Debt (>7% APR)',
+                done: !hasHighDebt,
+                partial: hasHighDebt,
+                detail: hasHighDebt
+                  ? `High-rate debt present — guaranteed return equal to interest rate when paid off`
+                  : 'No high-rate debt — proceed to step 5',
+                why: 'Paying off 15% APR debt is a guaranteed 15% return — hard to beat in the market.',
+              },
+              {
+                step: 5,
+                label: 'IRA — Max Annual Contribution',
+                done: hasIRA,
+                partial: false,
+                detail: hasIRA
+                  ? `IRA exists — ensure maxing at ${fmt.currency(primaryAge >= 50 ? 8000 : 7000)}/yr`
+                  : `Open IRA — contribute up to ${fmt.currency(primaryAge >= 50 ? 8000 : 7000)}/yr (Traditional or Roth based on tax bracket)`,
+                why: 'Tax-advantaged growth with investment flexibility. Second best after employer match.',
+              },
+              {
+                step: 6,
+                label: '401(k)/403(b) — Max Beyond Employer Match',
+                done: has401k,
+                partial: !has401k,
+                detail: `Max: ${fmt.currency(primaryAge >= 50 ? 30500 : 23000)}/yr — maximize after IRA is funded`,
+                why: 'Additional pre-tax (or Roth) contributions compound tax-advantaged for decades.',
+              },
+              ...(hasChildren ? [{
+                step: 7,
+                label: '529 Plan — Education Savings',
+                done: has529,
+                partial: !has529,
+                detail: has529 ? '529 plan exists — verify contributions are on track (see Education Projections above)' : 'No 529 found — open one to begin education savings (state tax deduction in many states)',
+                why: 'Tax-free growth and withdrawals for qualified education expenses. State tax deduction is a bonus.',
+              }] : []),
+              {
+                step: hasChildren ? 8 : 7,
+                label: 'Taxable Brokerage — Additional Investing',
+                done: (data.savings || []).some((s) => getV(s.type) === 'Brokerage'),
+                partial: false,
+                detail: 'No contribution limits — flexible access, taxed on dividends and capital gains',
+                why: 'After all tax-advantaged space is used, invest surplus here for long-term wealth building.',
+              },
+            ];
+
+            return steps.map((s) => {
+              const bgCls = s.done ? 'bg-green-950 border-green-800' : s.partial ? 'bg-yellow-950 border-yellow-800' : 'bg-[#0f1724] border-[#2d4070]';
+              const labelCls = s.done ? 'text-green-300' : s.partial ? 'text-yellow-300' : 'text-white';
+              const indicator = s.done ? '✓' : s.partial ? '~' : '○';
+              const indicatorCls = s.done ? 'bg-green-700 text-white' : s.partial ? 'bg-yellow-700 text-white' : 'bg-[#2d4070] text-slate-400';
+
+              return (
+                <div key={s.step} className={`flex gap-3 p-2 rounded border ${bgCls}`}>
+                  <div className={`w-6 h-6 rounded-full flex-shrink-0 flex items-center justify-center text-xs font-bold ${indicatorCls}`}>
+                    {indicator}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className={`font-semibold text-sm ${labelCls}`}>Step {s.step}: {s.label}</div>
+                    <div className="text-xs text-slate-400 mt-0.5">{s.detail}</div>
+                    <div className="text-xs text-slate-500 mt-0.5 italic">{s.why}</div>
+                  </div>
+                </div>
+              );
+            });
+          })()}
+        </div>
+      </div>
+
+      {/* Age-Appropriate Asset Allocation */}
+      <div className="card mt-4">
+        <div className="card-header">Age-Appropriate Asset Allocation Guidance</div>
+        <p className="text-xs text-slate-400 mb-3">
+          Asset allocation — the split between stocks, bonds, and cash — is the single biggest driver of long-term returns and risk. It should shift toward more conservative holdings as retirement approaches.
+        </p>
+        {(() => {
+          const stockPct = Math.min(90, Math.max(30, 110 - primaryAge));
+          const bondPct = Math.max(10, 100 - stockPct);
+          const yearsLabel = yearsToRetirement > 20 ? 'Aggressive Growth' : yearsToRetirement > 10 ? 'Balanced Growth' : yearsToRetirement > 5 ? 'Conservative Growth' : 'Capital Preservation';
+
+          const allocationRows = [
+            { label: 'US Total Market / S&P 500 Index', pct: Math.round(stockPct * 0.55), type: 'stocks', color: 'bg-blue-600' },
+            { label: 'International Stocks (Developed + Emerging)', pct: Math.round(stockPct * 0.30), type: 'stocks', color: 'bg-blue-400' },
+            { label: 'Small-Cap / Mid-Cap Blend', pct: Math.round(stockPct * 0.15), type: 'stocks', color: 'bg-blue-300' },
+            { label: 'US Bond Index / Total Bond Market', pct: Math.round(bondPct * 0.70), type: 'bonds', color: 'bg-slate-500' },
+            { label: 'International Bonds / TIPS (inflation protection)', pct: Math.round(bondPct * 0.30), type: 'bonds', color: 'bg-slate-400' },
+          ];
+
+          return (
+            <div>
+              <div className="flex items-center gap-3 mb-4 p-3 bg-[#0f1724] rounded border border-[#2d4070]">
+                <div className="flex-1">
+                  <div className="text-sm font-semibold text-white">Recommended Profile: <span className="text-gold">{yearsLabel}</span></div>
+                  <div className="text-xs text-slate-400 mt-0.5">Age {primaryAge} · {yearsToRetirement} years to retirement (rule: 110 − age = % stocks)</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-2xl font-bold text-blue-400">{stockPct}%</div>
+                  <div className="text-xs text-slate-400">stocks</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-2xl font-bold text-slate-400">{bondPct}%</div>
+                  <div className="text-xs text-slate-400">bonds</div>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {allocationRows.map((row, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <div className="w-28 text-xs text-slate-400 text-right">{row.pct}%</div>
+                    <div className="flex-1">
+                      <div className="w-full bg-[#0f1724] rounded h-2 overflow-hidden">
+                        <div className={`h-full rounded ${row.color}`} style={{ width: `${row.pct}%` }} />
+                      </div>
+                    </div>
+                    <div className="text-xs text-slate-300 flex-1">{row.label}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 p-2 bg-[#0f1724] rounded border border-[#2d4070] text-xs text-slate-400 space-y-1">
+                <div>• <strong className="text-slate-300">Target-date funds</strong> (e.g., "Target 2045 Fund") automatically implement and rebalance this allocation — lowest-effort option.</div>
+                <div>• <strong className="text-slate-300">Rebalance annually:</strong> sell outperformers, buy underperformers to maintain target allocation.</div>
+                <div>• <strong className="text-slate-300">Sequence of returns risk:</strong> shift more conservative in the 5 years before retirement to protect from market crashes.</div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
     </div>
   );
 }

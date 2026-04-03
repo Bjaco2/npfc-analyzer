@@ -201,6 +201,148 @@ export default function BudgetBuilder({ data, assumptions }) {
         </div>
       </div>
 
+      {/* Savings Rate Analysis */}
+      <div className="card mt-4">
+        <div className="card-header">Savings Rate Analysis</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {(() => {
+            const grossMonthly = incomeData.reduce((s, i) => s + i.grossMonthly, 0);
+            const grossAnnual = grossMonthly * 12;
+            // Retirement contributions (estimated from case data)
+            const retirementContribAnnual = (data.savings || [])
+              .filter((s) => {
+                const t = getV(s.type);
+                return ['401(k)', '403(b)', 'IRA', 'Roth IRA', 'SEP-IRA', 'SIMPLE IRA'].includes(t);
+              })
+              .reduce((s, acc) => {
+                const rate = getV(acc.contributionRate);
+                const owner = (data.income || []).find((i) => getV(i.name) === acc.owner);
+                const ownerIncome = owner ? getV(owner.annual) : grossAnnual;
+                return s + (rate > 0 ? ownerIncome * rate : 0);
+              }, 0);
+            const surplusAnnual = Math.max(0, surplus) * 12;
+            const totalSavingsAnnual = retirementContribAnnual + surplusAnnual;
+            const savingsRate = grossAnnual > 0 ? totalSavingsAnnual / grossAnnual : 0;
+            const retirementRate = grossAnnual > 0 ? retirementContribAnnual / grossAnnual : 0;
+            const targetRate = 0.15;
+            const rateStatus = savingsRate >= targetRate ? 'green' : savingsRate >= 0.10 ? 'yellow' : 'red';
+            const rateColor = rateStatus === 'green' ? 'text-green-400' : rateStatus === 'yellow' ? 'text-yellow-400' : 'text-red-400';
+            const borderColor = rateStatus === 'green' ? 'border-green-600' : rateStatus === 'yellow' ? 'border-yellow-600' : 'border-red-600';
+
+            return (
+              <>
+                <div className={`card border-l-4 ${borderColor}`}>
+                  <div className="text-xs text-slate-400 mb-1">Current Savings Rate</div>
+                  <div className={`text-2xl font-bold font-serif ${rateColor}`}>{(savingsRate * 100).toFixed(1)}%</div>
+                  <div className="text-xs text-slate-500">of gross income</div>
+                </div>
+                <div className="card border-l-4 border-navy-light">
+                  <div className="text-xs text-slate-400 mb-1">Retirement Contribution Rate</div>
+                  <div className="text-2xl font-bold font-serif text-white">{(retirementRate * 100).toFixed(1)}%</div>
+                  <div className="text-xs text-slate-500">{fmt.currency(retirementContribAnnual)}/yr to retirement</div>
+                </div>
+                <div className="card border-l-4 border-navy-light">
+                  <div className="text-xs text-slate-400 mb-1">Target Savings Rate</div>
+                  <div className="text-2xl font-bold font-serif text-gold">15–20%</div>
+                  <div className="text-xs text-slate-500">financial planning benchmark</div>
+                </div>
+                <div className={`card border-l-4 ${savingsRate >= targetRate ? 'border-green-600' : 'border-red-600'}`}>
+                  <div className="text-xs text-slate-400 mb-1">Rate Gap</div>
+                  <div className={`text-2xl font-bold font-serif ${savingsRate >= targetRate ? 'text-green-400' : 'text-red-400'}`}>
+                    {savingsRate >= targetRate ? '+' : '-'}{Math.abs((targetRate - savingsRate) * 100).toFixed(1)}%
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {savingsRate >= targetRate ? 'above target' : `≈ ${fmt.currency(Math.abs(targetRate - savingsRate) * grossAnnual / 12)}/mo needed`}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      </div>
+
+      {/* 50/30/20 Budget Framework */}
+      <div className="card mt-4">
+        <div className="card-header">50/30/20 Budget Framework Analysis</div>
+        <p className="text-xs text-slate-400 mb-3">
+          A healthy budget allocates ~50% to needs, 30% to wants, and 20% to savings &amp; debt payoff. This is a guideline — adjust based on income and goals.
+        </p>
+        {(() => {
+          const grossMonthly = incomeData.reduce((s, i) => s + i.grossMonthly, 0);
+
+          // Categorize expenses
+          const NEEDS_KEYWORDS = ['mortgage', 'rent', 'utilities', 'groceries', 'grocery', 'insurance', 'transportation', 'gas', 'electric', 'water', 'phone', 'cell', 'internet', 'childcare', 'child care', 'medical', 'health', 'minimum', 'debt:'];
+          const WANTS_KEYWORDS = ['dining', 'restaurant', 'entertainment', 'clothing', 'personal', 'subscription', 'travel', 'vacation', 'hobbies', 'gym', 'recreation', 'misc'];
+          const SAVINGS_KEYWORDS = ['savings', 'retirement', '401', 'ira', '529', 'investment', 'emergency'];
+
+          let needsTotal = 0, wantsTotal = 0, savingsTotal = 0, uncategorized = 0;
+
+          expenses.forEach((e) => {
+            const cat = e.category.toLowerCase();
+            const amt = e.amount || 0;
+            if (SAVINGS_KEYWORDS.some((k) => cat.includes(k))) {
+              savingsTotal += amt;
+            } else if (NEEDS_KEYWORDS.some((k) => cat.includes(k))) {
+              needsTotal += amt;
+            } else if (WANTS_KEYWORDS.some((k) => cat.includes(k))) {
+              wantsTotal += amt;
+            } else {
+              needsTotal += amt; // default unrecognized to needs
+            }
+          });
+
+          const total = needsTotal + wantsTotal + savingsTotal || 1;
+          const needsPct = needsTotal / grossMonthly;
+          const wantsPct = wantsTotal / grossMonthly;
+          const savingsPct = savingsTotal / grossMonthly;
+
+          const bar = (pct, color) => (
+            <div className="w-full bg-[#0f1724] rounded h-3 overflow-hidden">
+              <div className={`h-full rounded ${color}`} style={{ width: `${Math.min(pct * 100, 100)}%` }} />
+            </div>
+          );
+
+          const statusChip = (actual, target, label) => {
+            const over = actual > target + 0.05;
+            const under = actual < target - 0.05;
+            if (over) return <span className="text-xs text-red-400 font-semibold">↑ over target</span>;
+            if (under && label !== 'Savings') return <span className="text-xs text-green-400 font-semibold">✓ under target</span>;
+            if (under && label === 'Savings') return <span className="text-xs text-yellow-400 font-semibold">↓ below target</span>;
+            return <span className="text-xs text-green-400 font-semibold">✓ on target</span>;
+          };
+
+          return (
+            <div className="space-y-3">
+              {[
+                { label: 'Needs', actual: needsPct, target: 0.50, amount: needsTotal, color: 'bg-blue-500', targetColor: 'text-blue-400', examples: 'housing, utilities, groceries, insurance, transportation, minimum debt payments' },
+                { label: 'Wants', actual: wantsPct, target: 0.30, amount: wantsTotal, color: 'bg-purple-500', targetColor: 'text-purple-400', examples: 'dining out, entertainment, clothing, subscriptions, recreation' },
+                { label: 'Savings', actual: savingsPct, target: 0.20, amount: savingsTotal, color: 'bg-green-500', targetColor: 'text-green-400', examples: 'emergency fund, retirement contributions, extra debt payoff, investments' },
+              ].map((row) => (
+                <div key={row.label} className="p-3 bg-[#0f1724] rounded border border-[#2d4070]">
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-white">{row.label}</span>
+                      {statusChip(row.actual, row.target, row.label)}
+                    </div>
+                    <div className="text-right">
+                      <span className={`font-bold text-sm ${row.actual > row.target + 0.05 ? 'text-red-400' : row.actual < row.target - 0.05 && row.label === 'Savings' ? 'text-yellow-400' : 'text-white'}`}>
+                        {(row.actual * 100).toFixed(1)}%
+                      </span>
+                      <span className={`text-xs ml-1 ${row.targetColor}`}>(target: {(row.target * 100).toFixed(0)}%)</span>
+                    </div>
+                  </div>
+                  {bar(row.actual, row.color)}
+                  <div className="flex justify-between mt-1">
+                    <span className="text-xs text-slate-500">{row.examples}</span>
+                    <span className="text-xs text-slate-400 font-semibold">{fmt.currency(row.amount)}/mo</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </div>
+
       {/* Expense Table */}
       <div className="card mt-4">
         <div className="card-header flex justify-between items-center">

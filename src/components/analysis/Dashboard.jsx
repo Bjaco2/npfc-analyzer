@@ -321,6 +321,129 @@ export default function Dashboard({ data, assumptions }) {
           })}
         </div>
       </div>
+
+      {/* Family Profile */}
+      {(data.familyMembers || []).length > 0 && (
+        <div className="card mt-4">
+          <div className="card-header">Family Profile</div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+            {(data.familyMembers || []).map((m, i) => (
+              <div key={i} className="p-2 bg-[#0f1724] rounded border border-[#2d4070]">
+                <div className="font-semibold text-sm text-white">{m.name}</div>
+                <div className="text-xs text-slate-400">Age {m.age} · <span className="capitalize">{m.role}</span></div>
+                {m.employment && <div className="text-xs text-slate-500 mt-0.5">{m.employment}</div>}
+                {m.salary?.value > 0 && (
+                  <div className="text-xs text-gold mt-0.5 font-semibold">{fmt.currency(m.salary.value)}/yr</div>
+                )}
+                {m.employmentType && (
+                  <div className="text-xs mt-0.5">
+                    <span className={`px-1 py-0.5 rounded text-xs font-semibold ${
+                      m.employmentType === 'self_employed' || m.employmentType === 'contractor'
+                        ? 'bg-amber-900 text-amber-200'
+                        : m.employmentType === 'retired'
+                        ? 'bg-blue-900 text-blue-200'
+                        : m.employmentType === 'student' || m.employmentType === 'minor'
+                        ? 'bg-slate-700 text-slate-300'
+                        : 'bg-green-900 text-green-200'
+                    }`}>
+                      {m.employmentType?.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Goals Progress Tracker */}
+      {(data.goals || []).length > 0 && (
+        <div className="card mt-4">
+          <div className="card-header">Goals Progress Tracker</div>
+          <div className="space-y-2">
+            {(data.goals || []).map((goal, i) => {
+              let status = 'yellow';
+              let statusText = 'Needs Attention';
+              let detail = '';
+
+              const totalDebt = (data.debts || []).reduce((s, d) => s + getV(d.balance), 0);
+              const hasRetirement = (data.savings || []).some((s) =>
+                ['401(k)', '403(b)', 'IRA', 'Roth IRA', 'SEP-IRA'].includes(getV(s.type))
+              );
+              const has529 = (data.savings || []).some((s) => getV(s.type) === '529 Plan');
+
+              switch (goal.category) {
+                case 'retirement':
+                  status = hasRetirement ? 'yellow' : 'red';
+                  statusText = hasRetirement ? 'In Progress' : 'Not Started';
+                  detail = hasRetirement
+                    ? 'Retirement accounts exist — see Savings & Investing tab for gap analysis'
+                    : 'No retirement accounts found — immediate action needed';
+                  break;
+                case 'debt_payoff':
+                  status = totalDebt > 50000 ? 'red' : totalDebt > 10000 ? 'yellow' : 'green';
+                  statusText = totalDebt > 50000 ? 'High Priority' : totalDebt > 10000 ? 'In Progress' : 'Manageable';
+                  detail = `${fmt.currency(totalDebt)} total remaining — see Debt Analysis tab for payoff strategy`;
+                  break;
+                case 'savings':
+                case 'emergency':
+                  status = analysis.efStatus.monthsCovered < 3 ? 'red' : analysis.efStatus.monthsCovered < assumptions.emergencyFundMonths ? 'yellow' : 'green';
+                  statusText = analysis.efStatus.monthsCovered < 3 ? 'Critical Gap' : analysis.efStatus.monthsCovered < assumptions.emergencyFundMonths ? 'Building' : 'Met';
+                  detail = `${analysis.efStatus.monthsCovered.toFixed(1)} of ${assumptions.emergencyFundMonths} months covered (${fmt.currency(analysis.efBalance)} saved)`;
+                  break;
+                case 'education':
+                  status = has529 ? 'yellow' : 'red';
+                  statusText = has529 ? 'In Progress' : 'Not Started';
+                  detail = has529 ? '529 plan exists — see Savings tab for funding gap analysis' : 'No 529 plan found — start contributions now for compounding benefit';
+                  break;
+                case 'homeownership':
+                  status = data.housing?.owns ? 'green' : 'yellow';
+                  statusText = data.housing?.owns ? 'Achieved' : 'Planning';
+                  detail = data.housing?.owns ? 'Currently a homeowner — focus on building equity' : 'Currently renting — plan for down payment savings';
+                  break;
+                case 'insurance':
+                  const hasGaps = !data.insurance?.health?.hasInsurance || !data.insurance?.disability?.hasLongTerm;
+                  status = hasGaps ? 'red' : 'green';
+                  statusText = hasGaps ? 'Coverage Gaps' : 'Covered';
+                  detail = hasGaps ? 'Insurance gaps identified — see Insurance tab for details' : 'Core coverage in place';
+                  break;
+                default:
+                  status = 'yellow';
+                  statusText = 'Review Needed';
+                  detail = 'Evaluate in context of full financial plan';
+              }
+
+              const categoryLabels = {
+                retirement: 'Retirement', education: 'Education Funding', debt_payoff: 'Debt Elimination',
+                homeownership: 'Homeownership', insurance: 'Insurance Coverage', savings: 'Emergency Savings',
+                emergency: 'Emergency Fund', lifestyle: 'Lifestyle Goal', special_needs: 'Special Needs',
+                eldercare: 'Eldercare Planning', other: 'Other Goal',
+              };
+
+              const borderColor = status === 'green' ? 'border-green-700' : status === 'red' ? 'border-red-700' : 'border-yellow-700';
+              const bgColor = status === 'green' ? 'bg-green-950' : status === 'red' ? 'bg-red-950' : 'bg-yellow-950';
+              const badgeColor = status === 'green' ? 'bg-green-700' : status === 'red' ? 'bg-red-700' : 'bg-yellow-700';
+              const Icon = status === 'green' ? CheckCircle : status === 'red' ? XCircle : AlertTriangle;
+              const iconCls = status === 'green' ? 'text-green-400' : status === 'red' ? 'text-red-400' : 'text-yellow-400';
+
+              return (
+                <div key={i} className={`flex items-start gap-3 p-2 rounded border ${borderColor} ${bgColor}`}>
+                  <Icon size={15} className={`${iconCls} flex-shrink-0 mt-0.5`} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-white">{categoryLabels[goal.category] || goal.category}</span>
+                      <span className={`text-xs px-1.5 py-0.5 rounded font-bold ${badgeColor} text-white`}>{statusText}</span>
+                      {goal.source === 'FROM_CASE' && <span className="text-xs text-slate-500">stated in case</span>}
+                    </div>
+                    {goal.text && <div className="text-xs text-slate-400 mt-0.5 italic">"{goal.text}"</div>}
+                    <div className="text-xs text-slate-300 mt-0.5">{detail}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
